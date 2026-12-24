@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class LaserClient implements ClientModInitializer {
+    static final double LEBAR = 1.0; // perbesar untuk laser lebih lebar, mis. 1.4
     private record Beam(Vec3d end, int ttl) {}
     private final Map<Integer, Beam> beams = new HashMap<>();
 
@@ -112,11 +113,11 @@ public class LaserClient implements ClientModInitializer {
                 Vec3d face = eye.add(look.multiply(0.27)).add(side.multiply(0.12 * s));
                 Vec3d start = firstPerson ? face.add(0, -0.12, 0) : face;
                 double k = firstPerson ? 0.3 : 1; // di first person dikecilkan agar layar tidak tertutup
-                soft(vc, m, cam, start, beam.end(), 0.75 * pulse * k, 255, 20, 0, 90);   // pijar merah lebar
-                soft(vc, m, cam, start, beam.end(), 0.38 * pulse * k, 255, 100, 0, 170); // oranye
-                soft(vc, m, cam, start, beam.end(), 0.18 * k, 255, 210, 40, 230);        // kuning
-                soft(vc, m, cam, start, beam.end(), 0.07 * k, 255, 255, 230, 255);       // inti putih
-                soft(vc, m, cam, start, beam.end(), 0.03 * k, 255, 255, 255, 255);
+                double w = LEBAR * k;
+                soft(vc, m, cam, start, beam.end(), 0.85 * pulse * w, 255, 20, 0, 45);   // pijar merah
+                soft(vc, m, cam, start, beam.end(), 0.50 * pulse * w, 255, 90, 0, 110);  // oranye
+                soft(vc, m, cam, start, beam.end(), 0.28 * w, 255, 200, 30, 190);        // kuning
+                soft(vc, m, cam, start, beam.end(), 0.13 * w, 255, 255, 220, 255);       // inti putih
                 for (int i = 0; i < 24; i++) { // percikan energi berputar di sekitar laser
                     Vec3d path = beam.end().subtract(start);
                     double f = ((i / 24.0) + time * 0.04) % 1.0;
@@ -157,13 +158,18 @@ public class LaserClient implements ClientModInitializer {
             for (int s = -1; s <= 1; s += 2) {
                 Vec3d pe = p.add(sp.multiply(s)), qe = q.add(sq.multiply(s));
                 Vec3d[] v = {p, q, qe, pe};
-                int[] al = {alpha, alpha, 0, 0};
+                int near = (int) (alpha * fade(cam, p)), far = (int) (alpha * fade(cam, q));
+                int[] al = {near, far, 0, 0};
                 for (int i = 0; i < 4; i++) vertex(vc, m, v[i], r, g, bl, al[i]);
                 for (int i = 3; i >= 0; i--) vertex(vc, m, v[i], r, g, bl, al[i]);
             }
             done = next;
             step = Math.min(step * 1.6, 4);
         }
+    }
+
+    private static double fade(Vec3d cam, Vec3d p) {
+        return Math.max(0.15, Math.min(1, cam.distanceTo(p) / 5));
     }
 
     private static double grow(double distance) { // tipis di mata, melebar menjauh
