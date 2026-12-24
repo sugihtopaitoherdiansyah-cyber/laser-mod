@@ -111,10 +111,12 @@ public class LaserClient implements ClientModInitializer {
             for (int s = -1; s <= 1; s += 2) { // dua mata
                 Vec3d face = eye.add(look.multiply(0.27)).add(side.multiply(0.12 * s));
                 Vec3d start = firstPerson ? face.add(0, -0.12, 0) : face;
-                line(vc, m, start, beam.end(), 0.11 * pulse, 120, 0, 0, 40);     // aura
-                line(vc, m, start, beam.end(), 0.065 * pulse, 255, 10, 0, 90);   // merah
-                line(vc, m, start, beam.end(), 0.032, 255, 80, 40, 180);         // oranye
-                line(vc, m, start, beam.end(), 0.012, 255, 240, 225, 255);       // inti putih
+                double k = firstPerson ? 0.3 : 1; // di first person dikecilkan agar layar tidak tertutup
+                soft(vc, m, cam, start, beam.end(), 0.75 * pulse * k, 255, 20, 0, 90);   // pijar merah lebar
+                soft(vc, m, cam, start, beam.end(), 0.38 * pulse * k, 255, 100, 0, 170); // oranye
+                soft(vc, m, cam, start, beam.end(), 0.18 * k, 255, 210, 40, 230);        // kuning
+                soft(vc, m, cam, start, beam.end(), 0.07 * k, 255, 255, 230, 255);       // inti putih
+                soft(vc, m, cam, start, beam.end(), 0.03 * k, 255, 255, 255, 255);
                 for (int i = 0; i < 24; i++) { // percikan energi berputar di sekitar laser
                     Vec3d path = beam.end().subtract(start);
                     double f = ((i / 24.0) + time * 0.04) % 1.0;
@@ -124,9 +126,10 @@ public class LaserClient implements ClientModInitializer {
                     line(vc, m, p0, p0.add(path.normalize().multiply(0.25)), 0.008, 255, 120, 60, 200);
                 }
                 if (!firstPerson) { // mata menyala
-                    Effects.glow(vc, m, face, side, up, 0.11, 255, 0, 0, 70);
-                    Effects.glow(vc, m, face.add(look.multiply(0.003)), side, up, 0.055, 255, 40, 20, 180);
-                    Effects.glow(vc, m, face.add(look.multiply(0.006)), side, up, 0.028, 255, 235, 220, 255);
+                    Effects.glow(vc, m, face, side, up, 0.2, 200, 0, 255, 60);
+                    Effects.glow(vc, m, face.add(look.multiply(0.003)), side, up, 0.11, 255, 0, 200, 130);
+                    Effects.glow(vc, m, face.add(look.multiply(0.006)), side, up, 0.06, 255, 60, 220, 230);
+                    Effects.glow(vc, m, face.add(look.multiply(0.009)), side, up, 0.025, 255, 230, 255, 255);
                 }
             }
             // kilatan di titik kena
@@ -136,6 +139,40 @@ public class LaserClient implements ClientModInitializer {
             line(vc, m, beam.end().add(0, 0, -flash), beam.end().add(0, 0, flash), 0.05, 255, 120, 30, 150);
         });
         matrices.pop();
+    }
+
+    /** Pita cahaya yang selalu menghadap kamera: terang di tengah, pudar di tepi. */
+    private static void soft(VertexConsumer vc, Matrix4f m, Vec3d cam, Vec3d a, Vec3d b, double width,
+                             int r, int g, int bl, int alpha) {
+        Vec3d whole = b.subtract(a);
+        double length = whole.length();
+        if (length < 0.01) return;
+        Vec3d d = whole.multiply(1 / length);
+        double done = 0, step = 0.25;
+        while (done < length) {
+            double next = Math.min(length, done + step);
+            Vec3d p = a.add(d.multiply(done)), q = a.add(d.multiply(next));
+            Vec3d sp = spread(d, cam, p, width * grow(done));
+            Vec3d sq = spread(d, cam, q, width * grow(next));
+            for (int s = -1; s <= 1; s += 2) {
+                Vec3d pe = p.add(sp.multiply(s)), qe = q.add(sq.multiply(s));
+                Vec3d[] v = {p, q, qe, pe};
+                int[] al = {alpha, alpha, 0, 0};
+                for (int i = 0; i < 4; i++) vertex(vc, m, v[i], r, g, bl, al[i]);
+                for (int i = 3; i >= 0; i--) vertex(vc, m, v[i], r, g, bl, al[i]);
+            }
+            done = next;
+            step = Math.min(step * 1.6, 4);
+        }
+    }
+
+    private static double grow(double distance) { // tipis di mata, melebar menjauh
+        return Math.min(1, 0.12 + distance / 4);
+    }
+
+    private static Vec3d spread(Vec3d d, Vec3d cam, Vec3d p, double width) {
+        Vec3d side = d.crossProduct(cam.subtract(p));
+        return side.lengthSquared() < 1e-8 ? Vec3d.ZERO : side.normalize().multiply(width);
     }
 
     static void line(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, double w,
