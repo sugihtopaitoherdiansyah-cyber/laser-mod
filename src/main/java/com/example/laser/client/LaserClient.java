@@ -9,8 +9,13 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.GameRenderer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -84,14 +89,24 @@ public class LaserClient implements ClientModInitializer {
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             Corpses.render(context);
             Effects.render(context);
-            renderBeams(context);
         });
+        // laser digambar paling akhir supaya tidak menutupi badan player
+        WorldRenderEvents.AFTER_TRANSLUCENT.register(this::renderBeams);
     }
 
     private void renderBeams(WorldRenderContext ctx) {
-        if (beams.isEmpty() || ctx.consumers() == null) return;
+        if (beams.isEmpty()) return;
         Vec3d cam = ctx.camera().getPos();
-        VertexConsumer vc = ctx.consumers().getBuffer(RenderLayer.getLightning());
+        // warna solid (bukan aditif) agar tetap jelas di salju dan siang hari
+        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        Tessellator tessellator = Tessellator.getInstance();
+        BufferBuilder vc = tessellator.getBuffer();
+        vc.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         var matrices = ctx.matrixStack();
         matrices.push();
         matrices.translate(-cam.x, -cam.y, -cam.z);
@@ -116,14 +131,14 @@ public class LaserClient implements ClientModInitializer {
                     ? client.player.raycast(64, ctx.tickDelta(), false).getPos() : beam.end();
 
             for (int s = -1; s <= 1; s += 2) { // dua mata
-                Vec3d face = eye.add(look.multiply(0.27)).add(side.multiply(0.12 * s));
+                Vec3d face = eye.add(look.multiply(0.29)).add(side.multiply(0.12 * s));
                 Vec3d start = firstPerson ? face.add(0, -0.12, 0) : face;
                 double k = firstPerson ? 0.3 : 1; // di first person dikecilkan agar layar tidak tertutup
                 double w = LEBAR * k;
-                soft(vc, m, cam, start, end, 1.00 * pulse * w, 190, 0, 0, 80);    // pijar merah
-                soft(vc, m, cam, start, end, 0.68 * pulse * w, 255, 15, 0, 150);  // merah
-                soft(vc, m, cam, start, end, 0.45 * w, 255, 55, 0, 220);          // merah-oranye
-                soft(vc, m, cam, start, end, 0.22 * w, 255, 150, 80, 255);        // inti hangat
+                soft(vc, m, cam, start, end, 1.00 * pulse * w, 220, 0, 0, 45);    // pijar merah
+                soft(vc, m, cam, start, end, 0.68 * pulse * w, 255, 10, 0, 110);  // merah
+                soft(vc, m, cam, start, end, 0.45 * w, 255, 40, 0, 230);          // merah-oranye
+                soft(vc, m, cam, start, end, 0.22 * w, 255, 185, 110, 255);        // inti hangat
                 for (int i = 0; i < 24; i++) { // percikan energi berputar di sekitar laser
                     Vec3d path = end.subtract(start);
                     double f = ((i / 24.0) + time * 0.04) % 1.0;
@@ -133,10 +148,10 @@ public class LaserClient implements ClientModInitializer {
                     line(vc, m, p0, p0.add(path.normalize().multiply(0.25)), 0.008, 255, 120, 60, 200);
                 }
                 if (!firstPerson) { // mata menyala
-                    Effects.glow(vc, m, face, side, up, 0.2, 200, 0, 255, 60);
-                    Effects.glow(vc, m, face.add(look.multiply(0.003)), side, up, 0.11, 255, 0, 200, 130);
-                    Effects.glow(vc, m, face.add(look.multiply(0.006)), side, up, 0.06, 255, 60, 220, 230);
-                    Effects.glow(vc, m, face.add(look.multiply(0.009)), side, up, 0.025, 255, 230, 255, 255);
+                    // kecil saja supaya kepala tetap kelihatan
+                    Effects.glow(vc, m, face, side, up, 0.075, 255, 0, 120, 70);
+                    Effects.glow(vc, m, face.add(look.multiply(0.003)), side, up, 0.045, 255, 30, 90, 230);
+                    Effects.glow(vc, m, face.add(look.multiply(0.006)), side, up, 0.02, 255, 220, 200, 255);
                 }
             }
             // kilatan di titik kena
@@ -146,6 +161,10 @@ public class LaserClient implements ClientModInitializer {
             line(vc, m, end.add(0, 0, -flash), end.add(0, 0, flash), 0.05, 255, 120, 30, 150);
         });
         matrices.pop();
+        tessellator.draw();
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
     }
 
     /** Pita cahaya yang selalu menghadap kamera: terang di tengah, pudar di tepi. */
