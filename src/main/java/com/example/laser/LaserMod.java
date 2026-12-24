@@ -155,9 +155,9 @@ public class LaserMod implements ModInitializer {
 
         cuts.values().removeIf(cut -> {
             if (!cut.mob.isAlive()) return true;
-            boolean left = now - cut.lastHit > 2;                 // laser sudah lewat
+            boolean left = now - cut.lastHit > 1;                 // laser sudah lewat
             boolean across = cut.first.distanceTo(cut.last) > cut.mob.getWidth() * 1.1;
-            if (!left && !across && cut.ticks < 20) return false;
+            if (!left && !across && cut.ticks < 8) return false;
             slice(server, cut);
             return true;
         });

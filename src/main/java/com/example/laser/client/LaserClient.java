@@ -36,6 +36,8 @@ public class LaserClient implements ClientModInitializer {
             if (client.world == null || client.isPaused()) return;
             if (key.isPressed() && client.player != null) {
                 ClientPlayNetworking.send(LaserMod.FIRE, PacketByteBufs.create());
+                beams.put(client.player.getId(),
+                        new Beam(client.player.raycast(64, 1f, false).getPos(), 3));
             }
             beams.replaceAll((id, b) -> new Beam(b.end(), b.ttl() - 1));
             beams.values().removeIf(b -> b.ttl() <= 0);
@@ -109,17 +111,21 @@ public class LaserClient implements ClientModInitializer {
             var client = net.minecraft.client.MinecraftClient.getInstance();
             boolean firstPerson = shooter == client.player && client.options.getPerspective().isFirstPerson();
 
+            // laser sendiri dihitung tiap frame supaya tidak tertinggal
+            Vec3d end = shooter == client.player
+                    ? client.player.raycast(64, ctx.tickDelta(), false).getPos() : beam.end();
+
             for (int s = -1; s <= 1; s += 2) { // dua mata
                 Vec3d face = eye.add(look.multiply(0.27)).add(side.multiply(0.12 * s));
                 Vec3d start = firstPerson ? face.add(0, -0.12, 0) : face;
                 double k = firstPerson ? 0.3 : 1; // di first person dikecilkan agar layar tidak tertutup
                 double w = LEBAR * k;
-                soft(vc, m, cam, start, beam.end(), 0.85 * pulse * w, 255, 20, 0, 45);   // pijar merah
-                soft(vc, m, cam, start, beam.end(), 0.50 * pulse * w, 255, 90, 0, 110);  // oranye
-                soft(vc, m, cam, start, beam.end(), 0.28 * w, 255, 200, 30, 190);        // kuning
-                soft(vc, m, cam, start, beam.end(), 0.13 * w, 255, 255, 220, 255);       // inti putih
+                soft(vc, m, cam, start, end, 1.00 * pulse * w, 190, 0, 0, 80);    // pijar merah
+                soft(vc, m, cam, start, end, 0.68 * pulse * w, 255, 15, 0, 150);  // merah
+                soft(vc, m, cam, start, end, 0.45 * w, 255, 55, 0, 220);          // merah-oranye
+                soft(vc, m, cam, start, end, 0.22 * w, 255, 150, 80, 255);        // inti hangat
                 for (int i = 0; i < 24; i++) { // percikan energi berputar di sekitar laser
-                    Vec3d path = beam.end().subtract(start);
+                    Vec3d path = end.subtract(start);
                     double f = ((i / 24.0) + time * 0.04) % 1.0;
                     double angle = i * 2.4 + time * 0.9;
                     Vec3d off = side.multiply(Math.cos(angle) * 0.09).add(up.multiply(Math.sin(angle) * 0.09));
@@ -135,9 +141,9 @@ public class LaserClient implements ClientModInitializer {
             }
             // kilatan di titik kena
             double flash = 0.12 * pulse;
-            line(vc, m, beam.end().add(-flash, 0, 0), beam.end().add(flash, 0, 0), 0.05, 255, 120, 30, 150);
-            line(vc, m, beam.end().add(0, -flash, 0), beam.end().add(0, flash, 0), 0.05, 255, 120, 30, 150);
-            line(vc, m, beam.end().add(0, 0, -flash), beam.end().add(0, 0, flash), 0.05, 255, 120, 30, 150);
+            line(vc, m, end.add(-flash, 0, 0), end.add(flash, 0, 0), 0.05, 255, 120, 30, 150);
+            line(vc, m, end.add(0, -flash, 0), end.add(0, flash, 0), 0.05, 255, 120, 30, 150);
+            line(vc, m, end.add(0, 0, -flash), end.add(0, 0, flash), 0.05, 255, 120, 30, 150);
         });
         matrices.pop();
     }
