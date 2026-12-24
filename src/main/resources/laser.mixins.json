@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.example.laser.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["HideSlicedMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
