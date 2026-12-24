@@ -19,13 +19,20 @@ public class ClipConsumer implements VertexConsumer {
     private final List<V> quad = new ArrayList<>(4);
     private V cur = new V();
 
-    private ClipConsumer(VertexConsumer out, Vector3f point, Vector3f normal) {
+    private static final float CHAR = 0.07f; // lebar bekas gosong
+    private final List<float[]> edges;
+    private final float ember;
+
+    private ClipConsumer(VertexConsumer out, Vector3f point, Vector3f normal,
+                         List<float[]> edges, float ember) {
         this.out = out; this.point = point; this.normal = normal;
+        this.edges = edges; this.ember = ember;
     }
 
-    static VertexConsumer wrap(RenderLayer layer, VertexConsumer out, Vector3f point, Vector3f normal) {
+    static VertexConsumer wrap(RenderLayer layer, VertexConsumer out, Vector3f point, Vector3f normal,
+                               List<float[]> edges, float ember) {
         return layer.getDrawMode() == VertexFormat.DrawMode.QUADS
-                ? new ClipConsumer(out, point, normal) : out;
+                ? new ClipConsumer(out, point, normal, edges, ember) : out;
     }
 
     @Override public VertexConsumer vertex(double x, double y, double z) {
@@ -54,16 +61,36 @@ public class ClipConsumer implements VertexConsumer {
     }
 
     private void clip() {
-        List<V> poly = new ArrayList<>(6);
-        for (int i = 0; i < 4; i++) {
-            V a = quad.get(i), b = quad.get((i + 1) % 4);
-            float da = dist(a), db = dist(b);
-            if (da >= 0) poly.add(a);
-            if (da >= 0 != db >= 0) poly.add(lerp(a, b, da / (da - db)));
+        List<V> cutPoints = new ArrayList<>(2);
+        List<V> half = slicePoly(quad, 0, true, cutPoints);
+        draw(slicePoly(half, CHAR, true, null), 1f);      // bagian normal
+        draw(slicePoly(half, CHAR, false, null), 0.12f);  // pinggiran gosong
+        if (cutPoints.size() == 2) {
+            V a = cutPoints.get(0), b = cutPoints.get(1);
+            edges.add(new float[]{a.x, a.y, a.z, b.x, b.y, b.z, ember});
         }
+    }
+
+    private List<V> slicePoly(List<V> in, float offset, boolean keepAbove, List<V> cutPoints) {
+        List<V> poly = new ArrayList<>(8);
+        float side = keepAbove ? 1 : -1;
+        for (int i = 0; i < in.size(); i++) {
+            V a = in.get(i), b = in.get((i + 1) % in.size());
+            float da = (dist(a) - offset) * side, db = (dist(b) - offset) * side;
+            if (da >= 0) poly.add(a);
+            if (da >= 0 != db >= 0) {
+                V v = lerp(a, b, da / (da - db));
+                poly.add(v);
+                if (cutPoints != null) cutPoints.add(v);
+            }
+        }
+        return poly;
+    }
+
+    private void draw(List<V> poly, float shade) {
         for (int i = 1; i + 1 < poly.size(); i += 2) {
-            emit(poly.get(0)); emit(poly.get(i)); emit(poly.get(i + 1));
-            emit(poly.get(Math.min(i + 2, poly.size() - 1)));
+            emit(poly.get(0), shade); emit(poly.get(i), shade); emit(poly.get(i + 1), shade);
+            emit(poly.get(Math.min(i + 2, poly.size() - 1)), shade);
         }
     }
 
@@ -79,8 +106,8 @@ public class ClipConsumer implements VertexConsumer {
         return v;
     }
 
-    private void emit(V v) {
-        out.vertex(v.x, v.y, v.z).color(v.r, v.g, v.b, v.a).texture(v.u, v.v)
+    private void emit(V v, float shade) {
+        out.vertex(v.x, v.y, v.z).color(v.r * shade, v.g * shade, v.b * shade, v.a).texture(v.u, v.v)
            .overlay(v.ou, v.ov).light(v.lu, v.lv).normal(v.nx, v.ny, v.nz).next();
     }
 }

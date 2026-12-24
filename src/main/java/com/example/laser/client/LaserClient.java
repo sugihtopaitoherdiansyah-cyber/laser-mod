@@ -39,6 +39,7 @@ public class LaserClient implements ClientModInitializer {
             beams.replaceAll((id, b) -> new Beam(b.end(), b.ttl() - 1));
             beams.values().removeIf(b -> b.ttl() <= 0);
             Corpses.tick();
+            Effects.tick();
         });
 
         ClientPlayNetworking.registerGlobalReceiver(LaserMod.BEAM, (client, handler, buf, sender) -> {
@@ -50,20 +51,36 @@ public class LaserClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(LaserMod.SLICE, (client, handler, buf, sender) -> {
             int id = buf.readVarInt();
             Vector3f n = buf.readVector3f();
+            Vector3f middle = buf.readVector3f();
             client.execute(() -> {
                 if (client.world != null && client.world.getEntityById(id) instanceof LivingEntity e) {
-                    Corpses.add(e, n);
+                    Corpses.add(e, n, middle);
+                    Effects.removeBurn(id);
                 }
             });
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(LaserMod.BURN, (client, handler, buf, sender) -> {
+            int id = buf.readVarInt();
+            Vector3f p = buf.readVector3f();
+            client.execute(() -> Effects.addBurn(id, new Vec3d(p.x, p.y, p.z)));
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(LaserMod.HEAT, (client, handler, buf, sender) -> {
+            var pos = buf.readBlockPos();
+            float progress = buf.readFloat();
+            client.execute(() -> Effects.setHeat(pos, progress));
         });
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             beams.clear();
             Corpses.clear();
+            Effects.clear();
         });
 
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             Corpses.render(context);
+            Effects.render(context);
             renderBeams(context);
         });
     }
@@ -85,16 +102,43 @@ public class LaserClient implements ClientModInitializer {
             Vec3d side = look.crossProduct(new Vec3d(0, 1, 0));
             if (side.lengthSquared() < 1e-6) side = new Vec3d(1, 0, 0);
             side = side.normalize();
+            Vec3d up = side.crossProduct(look).normalize();
+            float time = ctx.world().getTime() + ctx.tickDelta();
+            double pulse = 1 + 0.18 * Math.sin(time * 1.7);
+            var client = net.minecraft.client.MinecraftClient.getInstance();
+            boolean firstPerson = shooter == client.player && client.options.getPerspective().isFirstPerson();
+
             for (int s = -1; s <= 1; s += 2) { // dua mata
-                Vec3d start = eye.add(look.multiply(0.3)).add(side.multiply(0.12 * s)).add(0, -0.08, 0);
-                line(vc, m, start, beam.end(), 0.06, 255, 20, 20, 110); // cahaya luar
-                line(vc, m, start, beam.end(), 0.02, 255, 190, 190, 255); // inti
+                Vec3d face = eye.add(look.multiply(0.27)).add(side.multiply(0.12 * s));
+                Vec3d start = firstPerson ? face.add(0, -0.12, 0) : face;
+                line(vc, m, start, beam.end(), 0.11 * pulse, 120, 0, 0, 40);     // aura
+                line(vc, m, start, beam.end(), 0.065 * pulse, 255, 10, 0, 90);   // merah
+                line(vc, m, start, beam.end(), 0.032, 255, 80, 40, 180);         // oranye
+                line(vc, m, start, beam.end(), 0.012, 255, 240, 225, 255);       // inti putih
+                for (int i = 0; i < 24; i++) { // percikan energi berputar di sekitar laser
+                    Vec3d path = beam.end().subtract(start);
+                    double f = ((i / 24.0) + time * 0.04) % 1.0;
+                    double angle = i * 2.4 + time * 0.9;
+                    Vec3d off = side.multiply(Math.cos(angle) * 0.09).add(up.multiply(Math.sin(angle) * 0.09));
+                    Vec3d p0 = start.add(path.multiply(f)).add(off);
+                    line(vc, m, p0, p0.add(path.normalize().multiply(0.25)), 0.008, 255, 120, 60, 200);
+                }
+                if (!firstPerson) { // mata menyala
+                    Effects.glow(vc, m, face, side, up, 0.11, 255, 0, 0, 70);
+                    Effects.glow(vc, m, face.add(look.multiply(0.003)), side, up, 0.055, 255, 40, 20, 180);
+                    Effects.glow(vc, m, face.add(look.multiply(0.006)), side, up, 0.028, 255, 235, 220, 255);
+                }
             }
+            // kilatan di titik kena
+            double flash = 0.12 * pulse;
+            line(vc, m, beam.end().add(-flash, 0, 0), beam.end().add(flash, 0, 0), 0.05, 255, 120, 30, 150);
+            line(vc, m, beam.end().add(0, -flash, 0), beam.end().add(0, flash, 0), 0.05, 255, 120, 30, 150);
+            line(vc, m, beam.end().add(0, 0, -flash), beam.end().add(0, 0, flash), 0.05, 255, 120, 30, 150);
         });
         matrices.pop();
     }
 
-    private static void line(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, double w,
+    static void line(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, double w,
                              int r, int g, int bl, int alpha) {
         Vec3d d = b.subtract(a).normalize();
         Vec3d u = d.crossProduct(new Vec3d(0, 1, 0));
