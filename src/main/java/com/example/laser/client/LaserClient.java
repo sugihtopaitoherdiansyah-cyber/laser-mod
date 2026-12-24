@@ -133,14 +133,21 @@ public class LaserClient implements ClientModInitializer {
             for (int s = -1; s <= 1; s += 2) { // dua mata
                 Vec3d face = eye.add(look.multiply(0.29)).add(side.multiply(0.12 * s));
                 Vec3d start = firstPerson ? face.add(0, -0.12, 0) : face;
+                // kamera depan: laser menyebar ke kiri & kanan (tampilan sinematik)
+                boolean cinema = shooter == client.player && client.options.getPerspective().isFrontView();
+                Vec3d tip = cinema
+                        ? face.add(side.multiply(s * 40).add(look.multiply(2)))
+                        : end;
                 double k = firstPerson ? 0.3 : 1; // di first person dikecilkan agar layar tidak tertutup
                 double w = LEBAR * k;
-                soft(vc, m, cam, start, end, 1.00 * pulse * w, 220, 0, 0, 45);    // pijar merah
-                soft(vc, m, cam, start, end, 0.68 * pulse * w, 255, 10, 0, 110);  // merah
-                soft(vc, m, cam, start, end, 0.45 * w, 255, 40, 0, 230);          // merah-oranye
-                soft(vc, m, cam, start, end, 0.22 * w, 255, 185, 110, 255);        // inti hangat
+                soft(vc, m, cam, start, tip, 1.10 * pulse * w, 255, 60, 0, 60);    // pendar oranye-merah
+                soft(vc, m, cam, start, tip, 0.70 * pulse * w, 255, 110, 0, 140);  // oranye
+                soft(vc, m, cam, start, tip, 0.36 * w, 255, 205, 50, 230);         // kuning
+                soft(vc, m, cam, start, tip, 0.15 * w, 255, 252, 220, 255);        // inti putih
+                soft(vc, m, cam, start, start.add(tip.subtract(start).normalize().multiply(0.5)),
+                        0.3 * w, 255, 40, 170, 200);                               // pink di dekat mata
                 for (int i = 0; i < 24; i++) { // percikan energi berputar di sekitar laser
-                    Vec3d path = end.subtract(start);
+                    Vec3d path = tip.subtract(start);
                     double f = ((i / 24.0) + time * 0.04) % 1.0;
                     double angle = i * 2.4 + time * 0.9;
                     Vec3d off = side.multiply(Math.cos(angle) * 0.09).add(up.multiply(Math.sin(angle) * 0.09));
